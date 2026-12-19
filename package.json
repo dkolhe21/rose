@@ -1,0 +1,19 @@
+{
+  "name": "i-love-you-rose",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D rose made of words saying 'I love you' in 95 languages, under a black nightscape.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "node check-rose.mjs",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "I Love You — Word Rose",
+  "short_name": "Rose",
+  "description": "A 3D rose made of words saying 'I love you' in 95 languages under a nightscape.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#020206",
+  "theme_color": "#020206",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

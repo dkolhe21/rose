@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#020206" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>I Love You — 3D Word Rose</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+</head>
+<body>
+  <div id="loading-screen">
+    <div class="loading-content">
+      <div class="loading-orb"></div>
+      <p class="loading-quote">“A rose by any other name would still say I love you.”</p>
+      <p class="loading-sub" id="loading-status">Gathering words across the world…</p>
+    </div>
+  </div>
+
+  <canvas id="scene-canvas"></canvas>
+
+  <header class="poetic-header" aria-hidden="true">
+    <h1>I Love You</h1>
+  </header>
+
+  <div id="word-tooltip" class="word-tooltip hidden" role="status" aria-live="polite">
+    <div class="tooltip-native" id="tooltip-native"></div>
+    <div class="tooltip-meta">
+      <span class="tooltip-lang" id="tooltip-lang"></span>
+      <span class="tooltip-roman" id="tooltip-roman"></span>
+    </div>
+  </div>
+
+  <div id="stats-overlay" class="stats-overlay hidden"></div>
+
+  <div id="bottom-ui" class="bottom-ui">
+    <button id="sheet-toggle" class="pill-btn" type="button" aria-expanded="false">
+      <span class="dot"></span>
+      <span>Explore</span>
+    </button>
+
+    <div id="bottom-sheet" class="bottom-sheet hidden">
+      <div class="sheet-row">
+        <input
+          id="lang-search"
+          type="search"
+          placeholder="Filter language (e.g. Japanese, Hindi, Spanish)…"
+          autocomplete="off"
+        />
+        <button id="clear-filter" class="icon-btn hidden" type="button" title="Clear filter">✕</button>
+      </div>
+      <div class="sheet-actions">
+        <button id="btn-reset-view" class="action-btn" type="button">Reset View</button>
+        <button id="btn-auto-orbit" class="action-btn" type="button">Auto-Orbit</button>
+        <button id="btn-tilt" class="action-btn hidden" type="button">Tilt Parallax</button>
+        <button id="btn-stats" class="action-btn" type="button">Stats</button>
+      </div>
+    </div>
+
+    <p id="bottom-annotation" class="bottom-annotation"></p>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

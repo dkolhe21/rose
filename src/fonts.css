@@ -1,0 +1,146 @@
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-base.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-arabic.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-hebrew.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-georgian.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-armenian.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-devanagari.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-bengali.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-gurmukhi.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-gujarati.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-oriya.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-tamil.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-telugu.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-kannada.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-malayalam.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-sinhala.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-thai.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-lao.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-khmer.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-myanmar.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-ethiopic.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'RoseNoto';
+  src: url('./assets/fonts/sunflower-cjk.woff') format('woff');
+  font-weight: 400 700;
+  font-display: swap;
+}
