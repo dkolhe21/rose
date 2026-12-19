@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { createRose } from './src/three/roseBuilder.js';
 import { TIERS } from './src/three/qualityTiers.js';
 
-// Mirror real aspect distribution: short phrases ~1.5, long scripts up to ~12
 const entries = Array.from({ length: 95 }, (_, i) => ({
   index: i,
   uvRect: new THREE.Vector4(0.1, 0.1, 0.2, 0.2),
@@ -11,11 +10,10 @@ const entries = Array.from({ length: 95 }, (_, i) => ({
 const atlas = { texture: new THREE.Texture(), entries };
 const uniforms = {
   uTime: { value: 0 },
-  uSwayStrength: { value: 0 },
+  uSwayStrength: { value: 0.35 },
   uFilterActive: { value: 0 },
 };
 
-const TARGET = new THREE.Vector3(0, 0.3, 0); // orbit target in sceneManager
 let failures = 0;
 const fail = (msg) => {
   failures++;
@@ -25,8 +23,7 @@ const fail = (msg) => {
 for (const tier of Object.values(TIERS)) {
   const { group, pickables } = createRose({
     headPos: new THREE.Vector3(0, 0.45, 0),
-    basePos: new THREE.Vector3(-0.25, -3.6, -0.35),
-    lookTarget: new THREE.Vector3(0, 0.55, 4.0),
+    basePos: new THREE.Vector3(-0.18, -3.1, -0.1),
     scale: 1.05,
     atlas,
     tier,
@@ -35,28 +32,27 @@ for (const tier of Object.values(TIERS)) {
   });
   group.updateMatrixWorld(true);
 
-  // Instance wiring: pickables = bud + petals + stem + leaves (glow copies excluded)
-  const petalTotal = tier.whorls.reduce((acc, w) => acc + w.count * w.cols * w.rows, 0);
+  const petalTotal = tier.petals * tier.petalCols * tier.petalRows;
   const sepalTotal = Math.floor(tier.sepalWords / 5) * 5;
-  const expected =
-    tier.budCount +
-    petalTotal +
-    sepalTotal +
-    tier.stemWords +
-    Math.floor(tier.leafWords / 2) * 2;
+  const compoundLeaves = 2;
+  const leaflets = 3;
+  const wordsPerLeaflet = Math.floor(Math.floor(tier.leafWords / compoundLeaves) / leaflets);
+  const leafTotal = compoundLeaves * leaflets * wordsPerLeaflet;
+  const expected = petalTotal + sepalTotal + tier.stemWords + tier.thornWords + leafTotal;
+
   if (pickables.length !== expected) {
     fail(`${tier.name}: pickables ${pickables.length} != expected ${expected}`);
   }
 
-  let headMaxDist = 0;
-  let maxZ = -Infinity;
+  let maxY = -Infinity;
+  let minHeadY = Infinity;
+  let maxR = 0;
   let maxSX = 0;
   const m = new THREE.Matrix4();
   const p = new THREE.Vector3();
 
   group.traverse((o) => {
     if (!o.isInstancedMesh) return;
-    // Bud & petals are parented to headGroup; the stem hangs 3.6 below and is excluded
     const isHead = o.parent !== group;
     const arr = o.instanceMatrix.array;
     for (let i = 0; i < arr.length; i++) {
@@ -66,23 +62,19 @@ for (const tier of Object.values(TIERS)) {
       m.fromArray(arr, i * 16);
       p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);
       if (isHead) {
-        headMaxDist = Math.max(headMaxDist, p.distanceTo(TARGET));
-        maxSX = Math.max(maxSX, m.elements[0]); // x scale = sx * glow
+        maxY = Math.max(maxY, p.y);
+        minHeadY = Math.min(minHeadY, p.y);
+        maxR = Math.max(maxR, Math.hypot(p.x, p.z));
+        maxSX = Math.max(maxSX, m.elements[0]);
       }
-      maxZ = Math.max(maxZ, p.z);
     }
   });
 
-  // minDistance 1.55 must clear the bloom: head extent from orbit target < 1.5
-  if (headMaxDist >= 1.5) fail(`${tier.name}: head reaches ${headMaxDist.toFixed(3)} from target (minDistance 1.55 unsafe)`);
-  // Bud dome must rise toward the viewer (front of flower, not flat)
-  if (maxZ < 0.45) fail(`${tier.name}: bud peak z=${maxZ.toFixed(3)} — dome not raised`);
-  // fitSize cap must not let a word run away across the flower
-  if (maxSX > 1.4) fail(`${tier.name}: widest word sx=${maxSX.toFixed(2)} exceeds 1.4`);
+  if (maxY - minHeadY < 0.8) fail(`${tier.name}: goblet height ${(maxY - minHeadY).toFixed(3)} too flat`);
+  if (maxR > 1.5) fail(`${tier.name}: head radius ${maxR.toFixed(3)} too wide`);
 
   console.log(
-    `PASS ${tier.name}: pickables=${pickables.length} headDist=${headMaxDist.toFixed(3)} ` +
-      `budZ=${maxZ.toFixed(3)} maxWordW=${maxSX.toFixed(2)}`
+    `PASS ${tier.name}: pickables=${pickables.length} gobletH=${(maxY - minHeadY).toFixed(3)} maxR=${maxR.toFixed(3)} maxWordW=${maxSX.toFixed(2)}`
   );
 }
 

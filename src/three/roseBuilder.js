@@ -7,9 +7,8 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
  * Shared custom ShaderMaterial for instanced word quads.
  * - Atlas UV slicing via aUvRect (u0, v0, u1, v1)
  * - Per-instance tinting via instanceColor
- * - Vertex-shader wind sway via uTime, aPhase, aBendFactor
+ * - Gentle GPU sway + slow petal breathing (+/- 3 deg) via uTime, aPhase, aBendFactor
  * - Language filter dimming/highlighting via aHighlight & uFilterActive
- * - Cheap transparency: alphaTest, depthWrite true, DoubleSide
  */
 export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = false } = {}) {
   return new THREE.ShaderMaterial({
@@ -18,7 +17,7 @@ export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = fals
       uTime: uniforms.uTime,
       uSwayStrength: uniforms.uSwayStrength,
       uFilterActive: uniforms.uFilterActive,
-      uOpacity: { value: additiveGlow ? 0.2 : 1.0 },
+      uOpacity: { value: additiveGlow ? 0.16 : 1.0 },
     },
     vertexShader: /* glsl */ `
       attribute vec4 aUvRect;
@@ -42,16 +41,19 @@ export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = fals
         #endif
         vHighlight = aHighlight;
 
-        vec4 worldPos = instanceMatrix * vec4(position, 1.0);
-        worldPos = modelMatrix * worldPos;
+        vec4 localPos = instanceMatrix * vec4(position, 1.0);
 
-        // Smooth GPU wind sway scaled by height/bend factor (uSwayStrength is 0: scene is static)
-        float t = uTime * 1.15 + aPhase;
-        float swayX = sin(t) * 0.14 + sin(t * 2.1 + 1.3) * 0.05;
-        float swayZ = cos(t * 0.85 + 0.7) * 0.10;
-        worldPos.x += swayX * aBendFactor * uSwayStrength;
-        worldPos.z += swayZ * aBendFactor * uSwayStrength;
-        worldPos.y += sin(t * 1.6) * 0.03 * aBendFactor * uSwayStrength;
+        // Slow petal breathing (+/- ~3 deg radial open/close)
+        float breath = sin(uTime * 0.75 + aPhase) * 0.048 * aBendFactor;
+        localPos.xz *= (1.0 + breath);
+        localPos.y -= abs(breath) * 0.18 * aBendFactor;
+
+        vec4 worldPos = modelMatrix * localPos;
+
+        // Gentle breeze sway scaled by height
+        float t = uTime * 0.85 + aPhase * 0.5;
+        worldPos.x += sin(t) * 0.035 * aBendFactor * uSwayStrength;
+        worldPos.z += cos(t * 0.75 + 0.8) * 0.025 * aBendFactor * uSwayStrength;
 
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -69,7 +71,6 @@ export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = fals
         vec4 tex = texture2D(uAtlas, vUv);
         if (tex.a < ${additiveGlow ? '0.15' : '0.26'}) discard;
 
-        // When a language filter is active, dim non-matching words and boost matching ones
         float dim = mix(1.0, mix(0.14, 1.45, vHighlight), uFilterActive);
         vec3 col = vColor * dim;
 
@@ -84,17 +85,14 @@ export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = fals
 }
 
 /**
- * Builds one 3D word-rose with 3 InstancedMeshes:
- * 1. Center bud — tight golden-angle swirl raised into a dome
- * 2. Petals — golden-angle spiral, cupped forward at the center and
- *    reflexing back at the rim, word strips laid tangentially across each petal
- * 3. Stem & leaves (Bezier curve + leaf clusters)
- * Returns { group, pickables, setLanguageFilter(matchingIndicesSet|null) }
+ * Builds one 3D word-rose (+Y is up along the flower axis):
+ * 1. Phyllotaxis cupped petals (~28-32 individual curved 3D sheets)
+ * 2. 5 pointed green calyx sepals curling downward under the hip
+ * 3. S-curve stem with small word-thorns & compound 3-leaflet leaves with midribs
  */
 export function createRose({
   headPos,
   basePos,
-  lookTarget,
   scale = 1.0,
   atlas,
   tier,
@@ -102,16 +100,15 @@ export function createRose({
   seedOffset = 0,
 }) {
   const group = new THREE.Group();
-  const baseGeo = new THREE.PlaneGeometry(1, 1); // words sized by entry.aspect in instance scale
+  const baseGeo = new THREE.PlaneGeometry(1, 1);
 
+  // Flower head sits at headPos with +Y straight up along the goblet axis
   const headGroup = new THREE.Group();
   headGroup.position.copy(headPos);
-  headGroup.lookAt(lookTarget);
-  headGroup.rotateX(-0.08);
   group.add(headGroup);
 
   const entries = atlas.entries;
-  const pickables = []; // { worldPos: THREE.Vector3, entryIndex: number }
+  const pickables = [];
   const meshes = [];
 
   const dummy = new THREE.Object3D();
@@ -120,32 +117,28 @@ export function createRose({
   const qAlign = new THREE.Quaternion();
   const qSpin = new THREE.Quaternion();
 
+  const _basisM = new THREE.Matrix4();
+  const _orthoU = new THREE.Vector3();
+  const _orthoV = new THREE.Vector3();
+  function makeQuatFromBasis(tangentX, normalZ) {
+    _orthoU.copy(tangentX).normalize();
+    _orthoV.crossVectors(normalZ, _orthoU).normalize();
+    _orthoU.crossVectors(_orthoV, normalZ).normalize();
+    _basisM.makeBasis(_orthoU, _orthoV, normalZ);
+    return new THREE.Quaternion().setFromRotationMatrix(_basisM);
+  }
+
   function makeQuat(normal, spin) {
     qAlign.setFromUnitVectors(Z_AXIS, normal);
     qSpin.setFromAxisAngle(Z_AXIS, spin);
     return new THREE.Quaternion().copy(qAlign).multiply(qSpin);
   }
 
-  // Word quad oriented so local +X follows tangentU and local +Z follows normal.
-  const _basisM = new THREE.Matrix4();
-  const _orthoU = new THREE.Vector3();
-  const _orthoV = new THREE.Vector3();
-  function makeQuatFromBasis(tangentU, normal) {
-    _orthoU.copy(tangentU).normalize();
-    _orthoV.crossVectors(normal, _orthoU).normalize();
-    _orthoU.crossVectors(_orthoV, normal).normalize();
-    _basisM.makeBasis(_orthoU, _orthoV, normal);
-    return new THREE.Quaternion().setFromRotationMatrix(_basisM);
-  }
-
-  // Shrink a word until it fits its slot (30% overflow allowed); floor at 55% of
-  // base height for legibility, but never let the strip exceed 1.3× the slot width.
   function fitSize(base, slot, aspect) {
-    const sz = base * aspect > slot ? Math.max(base * 0.55, slot / aspect) : base;
-    return Math.min(sz, (slot * 1.3) / aspect);
+    const sz = base * aspect > slot ? Math.max(base * 0.52, slot / aspect) : base;
+    return Math.min(sz, (slot * 1.25) / aspect);
   }
 
-  // Helper to allocate & populate an InstancedMesh
   function buildPartMesh(instances, parentGroup, { additiveGlow = false } = {}) {
     const count = instances.length;
     const mat = createWordMaterial(atlas.texture, uniforms, { additiveGlow });
@@ -165,7 +158,7 @@ export function createRose({
 
       dummy.position.copy(inst.pos);
       dummy.quaternion.copy(inst.quat);
-      const glowScale = additiveGlow ? 1.18 : 1.0;
+      const glowScale = additiveGlow ? 1.12 : 1.0;
       dummy.scale.set(inst.sx * glowScale, inst.sy * glowScale, 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -206,102 +199,99 @@ export function createRose({
     return mesh;
   }
 
-  // 1. CENTER BUD — tight upright spiral cone inside the rose heart
-  const budInstances = [];
-  for (let i = 0; i < tier.budCount; i++) {
-    const frac = i / Math.max(1, tier.budCount - 1);
-    const theta = i * GOLDEN_ANGLE + seedOffset;
-    const r = (0.018 + 0.11 * Math.sqrt(frac)) * scale;
-    const z = (0.64 - 0.26 * frac) * scale;
+  // Color palette: deep crimson (#5a0012) -> rich red (#d1122f) -> rose-pink (#ff4d6d)
+  const cBase = new THREE.Color(0x5a0012);
+  const cMid = new THREE.Color(0xd1122f);
+  const cRim = new THREE.Color(0xff4d6d);
 
-    const n = new THREE.Vector3(Math.cos(theta) * (0.4 + 0.45 * frac), Math.sin(theta) * (0.4 + 0.45 * frac), 0.82).normalize();
-    const tU = new THREE.Vector3(-Math.sin(theta), Math.cos(theta), 0);
-
-    const entryIndex = (i + seedOffset) % entries.length;
-    const slot = Math.max(0.11, 2 * Math.PI * r * 0.6);
-    const sz = fitSize((0.036 + 0.02 * frac) * scale, slot, entries[entryIndex].aspect);
-
-    // Deep velvety crimson heart
-    tmpColor.setHSL(0.972, 0.84, 0.15 + frac * 0.14);
-
-    budInstances.push({
-      pos: new THREE.Vector3(Math.cos(theta) * r, Math.sin(theta) * r, z),
-      quat: makeQuatFromBasis(tU, n),
-      sx: sz * entries[entryIndex].aspect,
-      sy: sz,
-      color: tmpColor.clone(),
-      entryIndex,
-      phase: seedOffset + frac * 1.4,
-      bend: 1.0 + frac * 0.4,
-    });
-  }
-  buildPartMesh(budInstances, headGroup);
-
-  // 2. DISTINCT CONCENTRIC ROSE WHORLS — broad, cupped, overlapping petals with curled lips
+  // 1. PHYLLOTAXIS ROSE PETALS (22-32 individual curved 3D sheets)
+  // u in [0, 1] (base -> rim), v in [-1, 1] (across petal)
   const petalInstances = [];
-  const totalWhorls = tier.whorls.length;
+  const N = tier.petals;
+  const rows = tier.petalRows;
+  const cols = tier.petalCols;
 
-  function evalWhorlPetal(whorl, wFrac, theta, u, v) {
-    // Heart-like rounded rose petal silhouette: narrow base, wide upper belly, softly notched/rounded lip
-    const widthShape = Math.sin(v * Math.PI * 0.82);
-    const rhoBase = whorl.rBase * scale;
-    const cupSwirl = Math.sin(v * Math.PI * 0.72) * whorl.rFlare * scale;
-    // Outer lip curls/reflexes gracefully outward
-    const lipCurl = Math.pow(Math.max(0, v - 0.68) / 0.32, 1.8) * whorl.curl * scale;
-    const rho = rhoBase + cupSwirl + lipCurl;
+  function evalPetalPoint(i, t, theta, u, v) {
+    // Inner 6 petals form a tight nearly-vertical spiral bud (~10 deg);
+    // outer petals open progressively to ~75 deg, sitting lower & wider.
+    const tiltDeg = 10 + 65 * Math.pow(t, 0.85);
+    const tilt = THREE.MathUtils.degToRad(tiltDeg);
 
-    // Height rises to a rounded upper edge, dipping slightly at the side corners of each petal
-    const edgeDrop = 1.0 - 0.24 * u * u;
-    const z = (0.04 + v * whorl.h * scale - lipCurl * 0.65) * edgeDrop;
+    const rBase = (0.03 + 0.28 * Math.pow(t, 0.85)) * scale;
+    const yBase = (0.14 - 0.24 * Math.pow(t, 0.95)) * scale;
 
-    // Subtle spiral offset across u so overlapping petals shingle naturally
-    const phi = theta + u * whorl.span * (0.42 + 0.58 * widthShape);
-    return new THREE.Vector3(Math.cos(phi) * rho, Math.sin(phi) * rho, z);
+    const L = (0.50 + 0.56 * Math.pow(t, 0.72)) * scale;
+    const W = (0.18 + 0.34 * Math.pow(t, 0.82)) * scale;
+
+    // Width profile w(u) = W * sin(pi * u^0.6)
+    const wu = W * Math.sin(Math.PI * Math.pow(Math.max(0.02, u), 0.6));
+
+    // Bow into a goblet cup: widest ~60% up, then slight inward dome & outward lip curl at u > 0.85
+    const cupBow = Math.sin(u * Math.PI) * (0.13 + 0.14 * t) * scale;
+    const lipFlare = u > 0.85 ? Math.pow((u - 0.85) / 0.15, 1.8) * (0.05 + 0.11 * t) * scale : 0;
+    const lipDrop = u > 0.85 ? Math.pow((u - 0.85) / 0.15, 2.0) * (0.04 + 0.08 * t) * scale : 0;
+    const rimWave = t > 0.35 ? t * Math.sin(v * 3.8 + i * 1.7) * 0.032 * Math.pow(u, 2.0) * scale : 0;
+
+    // Distance from flower axis & vertical height along goblet
+    const rho = rBase + u * L * Math.sin(tilt) + cupBow * 0.75 + lipFlare;
+    const y = yBase + u * L * Math.cos(tilt) - lipDrop + rimWave;
+
+    // Wrap laterally around the flower axis so each petal curves into a 3D cup
+    const arcAngle = v * (wu / Math.max(0.16 * scale, rho)) * (0.85 + 0.25 * (1 - t));
+    const phi = theta + arcAngle;
+
+    return new THREE.Vector3(Math.sin(phi) * rho, y, Math.cos(phi) * rho);
   }
 
   const eps = 0.02;
-  for (let wIdx = 0; wIdx < totalWhorls; wIdx++) {
-    const whorl = tier.whorls[wIdx];
-    const wFrac = totalWhorls > 1 ? wIdx / (totalWhorls - 1) : 0;
-    const whorlAngleOffset = wIdx * (Math.PI / whorl.count) * 1.15 + seedOffset * 0.2;
+  for (let i = 0; i < N; i++) {
+    const t = N > 1 ? i / (N - 1) : 0;
+    const theta = i * GOLDEN_ANGLE + seedOffset * 0.2;
 
-    for (let p = 0; p < whorl.count; p++) {
-      const theta = (p / whorl.count) * Math.PI * 2 + whorlAngleOffset;
-      const hue = 0.985 - wFrac * 0.022;
-      const sat = 0.92 - wFrac * 0.08;
+    for (let rIdx = 0; rIdx < rows; rIdx++) {
+      // Stack rows from near base (0.18) to rim (0.96)
+      const u = 0.16 + ((rIdx + 0.5) / rows) * 0.82;
 
-      for (let rIdx = 0; rIdx < whorl.rows; rIdx++) {
-        const v = (rIdx + 0.5) / whorl.rows;
-        for (let cIdx = 0; cIdx < whorl.cols; cIdx++) {
-          const u = whorl.cols > 1 ? (cIdx / (whorl.cols - 1) - 0.5) * 0.84 : 0;
+      for (let cIdx = 0; cIdx < cols; cIdx++) {
+        // Leave small margin at v = +/-1 so gaps between petals show layering
+        const v = cols > 1 ? (cIdx / (cols - 1) - 0.5) * 1.56 : 0;
 
-          const pos = evalWhorlPetal(whorl, wFrac, theta, u, v);
-          const pU = evalWhorlPetal(whorl, wFrac, theta, u + eps, v).sub(pos);
-          const pV = evalWhorlPetal(whorl, wFrac, theta, u, v + eps).sub(pos);
-          const n = new THREE.Vector3().crossVectors(pU, pV).normalize();
-          if (n.x * pos.x + n.y * pos.y < 0) n.negate();
+        const pos = evalPetalPoint(i, t, theta, u, v);
+        const pV = evalPetalPoint(i, t, theta, u, v + eps).sub(pos);
+        const pU = evalPetalPoint(i, t, theta, u + eps, v).sub(pos);
 
-          const entryIndex = (wIdx * 11 + p * 5 + rIdx * 3 + cIdx + seedOffset) % entries.length;
-          const arcW = ((whorl.rBase + whorl.rFlare * 0.7) * whorl.span * scale) / Math.max(1, whorl.cols * 0.85);
-          const rowH = (whorl.h * scale) / whorl.rows;
-          const sz = fitSize(rowH * 0.78, arcW, entries[entryIndex].aspect);
+        // Surface normal pointing outward from the goblet cup
+        const n = new THREE.Vector3().crossVectors(pV, pU).normalize();
+        if (n.x * pos.x + n.z * pos.z < 0) n.negate();
 
-          // Deep wine-crimson inside lower cup -> rich velvety red -> bright ruby-rose curled rim
-          const rimBoost = v > 0.72 ? (v - 0.72) * 0.55 : 0;
-          const light = 0.16 + wFrac * 0.10 + v * 0.22 + rimBoost;
-          tmpColor.setHSL(hue, sat, Math.min(0.62, light));
+        const entryIndex = (i * 5 + rIdx * 3 + cIdx + seedOffset) % entries.length;
 
-          petalInstances.push({
-            pos,
-            quat: makeQuatFromBasis(pU, n),
-            sx: sz * entries[entryIndex].aspect,
-            sy: sz,
-            color: tmpColor.clone(),
-            entryIndex,
-            phase: seedOffset + theta * 0.5 + v * 0.8,
-            bend: 1.0 + v * 0.55,
-          });
+        // Word size shrinks toward bud center & petal base, larger at rims
+        const sizeScale = (0.55 + 0.45 * t) * (0.62 + 0.52 * u);
+        const baseH = 0.068 * sizeScale * scale;
+        const slotW = (0.14 + 0.26 * t) * Math.sin(Math.PI * Math.pow(u, 0.6)) * (1.8 / cols) * scale;
+        const sz = fitSize(baseH, Math.max(0.08 * scale, slotW), entries[entryIndex].aspect);
+
+        // Gradient: #5a0012 (base) -> #d1122f (mid) -> #ff4d6d (rim)
+        if (u < 0.55) {
+          tmpColor.copy(cBase).lerp(cMid, u / 0.55);
+        } else {
+          tmpColor.copy(cMid).lerp(cRim, (u - 0.55) / 0.45);
         }
+        // Fake AO: darken inner bud & lower cup underneath
+        const ao = (0.58 + 0.42 * t) * (0.62 + 0.38 * u);
+        tmpColor.multiplyScalar(ao);
+
+        petalInstances.push({
+          pos,
+          quat: makeQuatFromBasis(pV, n),
+          sx: sz * entries[entryIndex].aspect,
+          sy: sz,
+          color: tmpColor.clone(),
+          entryIndex,
+          phase: seedOffset + theta * 0.4 + u * 0.6,
+          bend: 0.4 + t * 0.6, // Outer petals breathe more than tight inner bud
+        });
       }
     }
   }
@@ -310,49 +300,46 @@ export function createRose({
     buildPartMesh(petalInstances, headGroup, { additiveGlow: true });
   }
 
-  // 2b. GREEN CALYX SEPALS — 5 pointed sepals cupping the base of the rose head
+  // 2. 5 POINTED GREEN CALYX SEPALS curling downward under the bloom
   const sepalInstances = [];
   const sepalCount = 5;
   const wordsPerSepal = Math.floor(tier.sepalWords / sepalCount);
   for (let s = 0; s < sepalCount; s++) {
-    const theta = (s / sepalCount) * Math.PI * 2 + 0.3;
-    const cosT = Math.cos(theta);
+    const theta = (s / sepalCount) * Math.PI * 2 + 0.25;
     const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
     for (let k = 0; k < wordsPerSepal; k++) {
       const f = (k + 0.5) / wordsPerSepal;
-      const r = (0.16 + f * 0.52) * scale;
-      const z = (0.04 - f * 0.14 - f * f * 0.12) * scale;
-      const pos = new THREE.Vector3(cosT * r, sinT * r, z);
-      const tU = new THREE.Vector3(cosT, sinT, -0.35 - f * 0.3).normalize();
-      const n = new THREE.Vector3(cosT * 0.35, sinT * 0.35, 0.9).normalize();
+      const r = (0.14 + f * 0.48) * scale;
+      const y = (-0.06 - f * 0.14 - f * f * 0.18) * scale;
+      const pos = new THREE.Vector3(sinT * r, y, cosT * r);
+      const tOut = new THREE.Vector3(sinT, -0.35 - f * 0.45, cosT).normalize();
+      const n = new THREE.Vector3(sinT * 0.3, 0.9, cosT * 0.3).normalize();
 
       const entryIndex = (s * 7 + k + seedOffset) % entries.length;
-      const sz = fitSize((0.045 - f * 0.014) * scale, 0.22 * scale, entries[entryIndex].aspect);
-      tmpColor.setHSL(0.30, 0.68, 0.25 + f * 0.12);
+      const sz = fitSize((0.044 - f * 0.015) * scale, 0.20 * scale, entries[entryIndex].aspect);
+      tmpColor.setHSL(0.30, 0.72, 0.22 + f * 0.12);
 
       sepalInstances.push({
         pos,
-        quat: makeQuatFromBasis(tU, n),
+        quat: makeQuatFromBasis(tOut, n),
         sx: sz * entries[entryIndex].aspect,
         sy: sz,
         color: tmpColor.clone(),
         entryIndex,
         phase: seedOffset + s,
-        bend: 1.0 + f * 0.3,
+        bend: 0.3,
       });
     }
   }
   buildPartMesh(sepalInstances, headGroup);
 
-  // 3. STEM & LEAVES (Delicate, natural green curve)
+  // 3. S-CURVE STEM, THORNS & COMPOUND 3-LEAFLET LEAVES WITH MIDRIBS
   const stemInstances = [];
-  const stemStart = basePos.clone();
-  const stemEnd = headPos.clone().add(new THREE.Vector3(0, -0.35 * scale, 0));
-  const midCtrl = stemStart
-    .clone()
-    .lerp(stemEnd, 0.52)
-    .add(new THREE.Vector3(Math.sign(basePos.x) * 0.4, 0.25, -0.25));
-  const stemCurve = new THREE.QuadraticBezierCurve3(stemStart, midCtrl, stemEnd);
+  const stemTop = headPos.clone().add(new THREE.Vector3(0, -0.06 * scale, 0));
+  const stemCtrl1 = stemTop.clone().add(new THREE.Vector3(0.28 * scale, -1.1 * scale, 0.12));
+  const stemCtrl2 = basePos.clone().add(new THREE.Vector3(-0.32 * scale, 1.2 * scale, -0.1));
+  const stemCurve = new THREE.CubicBezierCurve3(stemTop, stemCtrl1, stemCtrl2, basePos);
 
   const faceNormal = new THREE.Vector3(0, 0, 1);
   for (let i = 0; i < tier.stemWords; i++) {
@@ -360,15 +347,15 @@ export function createRose({
     const pt = stemCurve.getPoint(t);
     const tangent = stemCurve.getTangent(t);
     const jitterAngle = (i * 2.39996) % (Math.PI * 2);
-    const thick = (0.065 - t * 0.015) * scale;
+    const thick = (0.042 + t * 0.014) * scale;
     pt.x += Math.cos(jitterAngle) * thick;
     pt.z += Math.sin(jitterAngle) * thick;
 
-    tmpColor.setHSL(0.32 + (i % 4) * 0.012, 0.58, 0.24 + t * 0.12);
+    tmpColor.setHSL(0.31 + (i % 4) * 0.012, 0.62, 0.22 + (1 - t) * 0.12);
 
     const stemTiltZ = Math.atan2(tangent.y, tangent.x);
     const entryIndex = (i + seedOffset * 5) % entries.length;
-    const sz = fitSize(0.045 * scale, 0.12 * scale, entries[entryIndex].aspect);
+    const sz = fitSize(0.042 * scale, 0.11 * scale, entries[entryIndex].aspect);
 
     stemInstances.push({
       pos: pt,
@@ -378,56 +365,92 @@ export function createRose({
       color: tmpColor.clone(),
       entryIndex,
       phase: seedOffset + t * 0.4,
-      bend: t,
+      bend: (1 - t) * 0.35,
     });
   }
 
-  // Two delicate word-leaves along the stem
-  const leafConfigs = [
-    { t: 0.36, side: -Math.sign(headPos.x || 1), tilt: 0.35 },
-    { t: 0.6, side: Math.sign(headPos.x || 1), tilt: -0.3 },
+  // Small thorns made of short bright words along the stem
+  for (let i = 0; i < tier.thornWords; i++) {
+    const t = 0.18 + (i / Math.max(1, tier.thornWords - 1)) * 0.64;
+    const pt = stemCurve.getPoint(t);
+    const side = i % 2 === 0 ? 1 : -1;
+    pt.x += side * 0.08 * scale;
+    const entryIndex = (i * 13 + seedOffset) % entries.length;
+    const sz = fitSize(0.036 * scale, 0.10 * scale, entries[entryIndex].aspect);
+    tmpColor.setHSL(0.24, 0.55, 0.48);
+
+    stemInstances.push({
+      pos: pt,
+      quat: makeQuat(faceNormal, side * 0.45),
+      sx: sz * entries[entryIndex].aspect,
+      sy: sz,
+      color: tmpColor.clone(),
+      entryIndex,
+      phase: seedOffset + t,
+      bend: (1 - t) * 0.35,
+    });
+  }
+
+  // 2 compound leaves, each with 3 serrated oval leaflets + visible center midrib
+  const compoundLeaves = [
+    { t: 0.34, side: -1 },
+    { t: 0.58, side: 1 },
   ];
-  const wordsPerLeaf = Math.floor(tier.leafWords / leafConfigs.length);
+  const wordsPerCompound = Math.floor(tier.leafWords / compoundLeaves.length);
+  const leaflets = [
+    { ang: 0.0, len: 0.95, wid: 0.28, offset: 0.42 }, // terminal leaflet
+    { ang: 0.68, len: 0.68, wid: 0.22, offset: 0.20 }, // upper side leaflet
+    { ang: -0.68, len: 0.68, wid: 0.22, offset: 0.20 }, // lower side leaflet
+  ];
+  const wordsPerLeaflet = Math.floor(wordsPerCompound / leaflets.length);
 
-  for (const leaf of leafConfigs) {
-    const anchor = stemCurve.getPoint(leaf.t);
-    for (let i = 0; i < wordsPerLeaf; i++) {
-      const f = (i + 1) / wordsPerLeaf;
-      const spread = Math.sin(f * Math.PI) * 0.28 * scale;
-      const lx = anchor.x + leaf.side * f * 1.05 * scale;
-      const ly =
-        anchor.y +
-        Math.sin(f * Math.PI * 0.7) * 0.32 * scale +
-        (i % 2 === 0 ? spread * 0.45 : -spread * 0.45);
-      const lz = anchor.z + ((i % 3) - 1) * 0.1 * scale;
+  for (const cl of compoundLeaves) {
+    const anchor = stemCurve.getPoint(cl.t);
+    for (let lIdx = 0; lIdx < leaflets.length; lIdx++) {
+      const lf = leaflets[lIdx];
+      const baseAngle = (cl.side > 0 ? 0.25 : Math.PI - 0.25) + cl.side * lf.ang * 0.65;
+      const dirX = Math.cos(baseAngle);
+      const dirY = Math.sin(baseAngle) * 0.55 - 0.12;
+      const perpX = -dirY;
+      const perpY = dirX;
 
-      tmpColor.setHSL(0.3 + f * 0.035, 0.65, 0.26 + f * 0.14);
+      const lfOrigin = anchor.clone().add(
+        new THREE.Vector3(cl.side * lf.offset * scale, -0.05 * lIdx * scale, 0.03 * lIdx)
+      );
 
-      const entryIndex = (i * 3 + seedOffset) % entries.length;
-      const base = (0.05 + Math.sin(f * Math.PI) * 0.025) * scale;
-      const sz = fitSize(base, 0.18 * scale, entries[entryIndex].aspect);
+      for (let k = 0; k < wordsPerLeaflet; k++) {
+        const f = (k + 0.5) / wordsPerLeaflet;
+        const isMidrib = k % 3 === 0;
+        const oval = Math.sin(f * Math.PI);
+        // Serrated edge notches on non-midrib blade words
+        const serrate = isMidrib ? 0 : (k % 2 === 0 ? 1 : -1) * oval * lf.wid * (0.65 + 0.22 * Math.sin(f * 18)) * scale;
 
-      stemInstances.push({
-        pos: new THREE.Vector3(lx, ly, lz),
-        quat: makeQuat(
-          new THREE.Vector3(0.2 * leaf.side, 0.1, 1).normalize(),
-          leaf.side * 0.28
-        ),
-        sx: sz * entries[entryIndex].aspect,
-        sy: sz,
-        color: tmpColor.clone(),
-        entryIndex,
-        phase: seedOffset + leaf.t + f * 0.5,
-        bend: leaf.t + f * 0.22,
-      });
+        const lx = lfOrigin.x + dirX * f * lf.len * scale + perpX * serrate;
+        const ly = lfOrigin.y + dirY * f * lf.len * scale + perpY * serrate;
+        const lz = lfOrigin.z + (isMidrib ? 0.015 : 0) * scale;
+
+        // Midrib slightly brighter lime-green so the central vein is clearly visible
+        tmpColor.setHSL(0.30, isMidrib ? 0.72 : 0.65, isMidrib ? 0.42 : 0.25 + f * 0.12);
+
+        const entryIndex = (k * 3 + lIdx * 7 + seedOffset) % entries.length;
+        const sz = fitSize((isMidrib ? 0.034 : 0.044) * scale, 0.16 * scale, entries[entryIndex].aspect);
+
+        stemInstances.push({
+          pos: new THREE.Vector3(lx, ly, lz),
+          quat: makeQuat(new THREE.Vector3(0.15 * cl.side, 0.2, 0.96).normalize(), Math.atan2(dirY, dirX)),
+          sx: sz * entries[entryIndex].aspect,
+          sy: sz,
+          color: tmpColor.clone(),
+          entryIndex,
+          phase: seedOffset + cl.t + f * 0.3,
+          bend: (1 - cl.t) * 0.35,
+        });
+      }
     }
   }
 
   buildPartMesh(stemInstances, group);
 
-  /**
-   * Filters highlighted languages by updating only the aHighlight buffer attribute.
-   */
   function setLanguageFilter(matchingIndicesSet) {
     const active = matchingIndicesSet !== null;
     for (const { entryIndices, hlAttr } of meshes) {

@@ -31,30 +31,43 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
 
   const portrait = isPortraitViewport();
   const camera = new THREE.PerspectiveCamera(
-    portrait ? 56 : 46,
+    portrait ? 54 : 44,
     window.innerWidth / window.innerHeight,
-    0.02, // Small near plane so close-up zoom never clips individual words
+    0.02,
     140
   );
-  camera.position.set(0.35, portrait ? 1.0 : 0.95, portrait ? 4.9 : 3.9);
+
+  // Support ?view=front|side|top for inspection; default is ~25 deg elevation
+  const viewParam = new URLSearchParams(window.location.search).get('view');
+  const dist = portrait ? 4.3 : 3.45;
+  if (viewParam === 'side') {
+    camera.position.set(dist, 0.45, 0.1);
+  } else if (viewParam === 'top') {
+    camera.position.set(0.01, 0.45 + dist * 0.85, 0.05);
+  } else if (viewParam === 'front') {
+    camera.position.set(0, 0.65, dist);
+  } else {
+    // ~25 deg elevation above the flower so bud swirl & goblet depth are both visible
+    camera.position.set(0.25, 0.45 + dist * Math.sin(Math.PI * 0.14), dist * Math.cos(Math.PI * 0.14));
+  }
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.35, 0);
+  controls.target.set(0, 0.42, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.enablePan = true;
   controls.screenSpacePanning = true;
   controls.minDistance = 0.35;
   controls.maxDistance = 7.5;
-  controls.minPolarAngle = Math.PI * 0.15;
-  controls.maxPolarAngle = Math.PI * 0.85;
+  controls.minPolarAngle = Math.PI * 0.04;
+  controls.maxPolarAngle = Math.PI * 0.88;
   controls.autoRotate = false;
   controls.autoRotateSpeed = 0.28;
   controls.update();
 
   const uniforms = {
     uTime: { value: 0 },
-    uSwayStrength: { value: 0.0 }, // Completely still for crisp reading; camera only moves on drag or Auto-Orbit
+    uSwayStrength: { value: 0.35 },
     uFilterActive: { value: 0.0 },
   };
 
@@ -86,16 +99,12 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
     pickables = [];
 
     const isPort = isPortraitViewport();
-    const headPos = new THREE.Vector3(0.08, 0.55, 0);
-    const basePos = new THREE.Vector3(-0.45, -3.5, -0.2);
-    // Point the rose cup mostly UP (+Y) and tilted ~35 deg toward the viewer (+Z),
-    // matching a natural rose on its stem so you see the goblet body + inner spiral!
-    const lookTarget = new THREE.Vector3(0.12, 3.3, 2.1);
+    const headPos = new THREE.Vector3(0, 0.45, 0);
+    const basePos = new THREE.Vector3(-0.18, -3.1, -0.1);
 
     const flower = createRose({
       headPos,
       basePos,
-      lookTarget,
       scale: isPort ? 0.92 : 1.05,
       atlas,
       tier,
@@ -140,9 +149,9 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
         Math.max(1, Math.floor(w * tier.bloomScale)),
         Math.max(1, Math.floor(h * tier.bloomScale))
       ),
-      isPhone ? 0.55 : 0.72, // strength
-      0.55, // radius
-      0.28 // threshold
+      isPhone ? 0.26 : 0.34, // lower bloom so petal edges stay crisp & readable
+      0.45, // radius
+      0.34 // threshold
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
