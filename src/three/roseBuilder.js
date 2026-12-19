@@ -206,25 +206,23 @@ export function createRose({
     return mesh;
   }
 
-  // 1. CENTER BUD — tight upright spiral heart
+  // 1. CENTER BUD — tight upright spiral cone inside the rose heart
   const budInstances = [];
   for (let i = 0; i < tier.budCount; i++) {
     const frac = i / Math.max(1, tier.budCount - 1);
     const theta = i * GOLDEN_ANGLE + seedOffset;
-    const r = (0.02 + 0.14 * Math.sqrt(frac)) * scale;
-    // Tall spiral cone/dome that forms the tight rosebud heart
-    const z = (0.62 - 0.24 * frac) * scale;
+    const r = (0.018 + 0.11 * Math.sqrt(frac)) * scale;
+    const z = (0.64 - 0.26 * frac) * scale;
 
-    // Outward-tilted normal & horizontal tangent around the spiral
-    const n = new THREE.Vector3(Math.cos(theta) * (0.35 + 0.45 * frac), Math.sin(theta) * (0.35 + 0.45 * frac), 0.85).normalize();
+    const n = new THREE.Vector3(Math.cos(theta) * (0.4 + 0.45 * frac), Math.sin(theta) * (0.4 + 0.45 * frac), 0.82).normalize();
     const tU = new THREE.Vector3(-Math.sin(theta), Math.cos(theta), 0);
 
     const entryIndex = (i + seedOffset) % entries.length;
-    const slot = Math.max(0.11, 2 * Math.PI * r * 0.55);
-    const sz = fitSize((0.04 + 0.025 * frac) * scale, slot, entries[entryIndex].aspect);
+    const slot = Math.max(0.11, 2 * Math.PI * r * 0.6);
+    const sz = fitSize((0.036 + 0.02 * frac) * scale, slot, entries[entryIndex].aspect);
 
     // Deep velvety crimson heart
-    tmpColor.setHSL(0.968 + frac * 0.02, 0.78, 0.17 + frac * 0.14);
+    tmpColor.setHSL(0.972, 0.84, 0.15 + frac * 0.14);
 
     budInstances.push({
       pos: new THREE.Vector3(Math.cos(theta) * r, Math.sin(theta) * r, z),
@@ -239,71 +237,71 @@ export function createRose({
   }
   buildPartMesh(budInstances, headGroup);
 
-  // 2. CUPPED 3D ROSE PETALS — golden-angle spiral of curved goblet shells
+  // 2. DISTINCT CONCENTRIC ROSE WHORLS — broad, cupped, overlapping petals with curled lips
   const petalInstances = [];
-  const P = tier.petals;
-  const cols = tier.petalCols;
-  const rows = tier.petalRows;
+  const totalWhorls = tier.whorls.length;
 
-  // Parametric surface point for petal i at (u in [-0.5, 0.5], v in [0, 1])
-  function evalPetal(t, theta, u, v) {
-    // Inner petals wrap tightly; outer petals flare open into a wide rose cup
-    const rBase = (0.11 + 0.42 * Math.pow(t, 0.9)) * scale;
-    const rFlare = (0.14 + 0.48 * Math.pow(t, 1.15)) * scale;
-    // Cupping: swells outward in mid-height, curls/reflexes outward at top lip
-    const cup = Math.sin(v * Math.PI * 0.78);
-    const lipCurl = Math.pow(Math.max(0, v - 0.65) / 0.35, 2.0) * (0.06 + 0.14 * t) * scale;
-    const rho = rBase + cup * rFlare * (0.55 + 0.45 * v) + lipCurl;
+  function evalWhorlPetal(whorl, wFrac, theta, u, v) {
+    // Heart-like rounded rose petal silhouette: narrow base, wide upper belly, softly notched/rounded lip
+    const widthShape = Math.sin(v * Math.PI * 0.82);
+    const rhoBase = whorl.rBase * scale;
+    const cupSwirl = Math.sin(v * Math.PI * 0.72) * whorl.rFlare * scale;
+    // Outer lip curls/reflexes gracefully outward
+    const lipCurl = Math.pow(Math.max(0, v - 0.68) / 0.32, 1.8) * whorl.curl * scale;
+    const rho = rhoBase + cupSwirl + lipCurl;
 
-    // Height: rises from base (0) to tall cupped rim, outer petals slightly lower than inner bud
-    const hMax = (0.56 - 0.22 * t) * scale;
-    const z = (0.04 + v * hMax - lipCurl * 0.75) * (1.0 - 0.22 * u * u);
+    // Height rises to a rounded upper edge, dipping slightly at the side corners of each petal
+    const edgeDrop = 1.0 - 0.24 * u * u;
+    const z = (0.04 + v * whorl.h * scale - lipCurl * 0.65) * edgeDrop;
 
-    // Angular span of the curved petal shell
-    const span = (0.75 + 0.55 * t) * (0.65 + 0.35 * Math.sin(v * Math.PI * 0.85));
-    const phi = theta + u * span;
-
+    // Subtle spiral offset across u so overlapping petals shingle naturally
+    const phi = theta + u * whorl.span * (0.42 + 0.58 * widthShape);
     return new THREE.Vector3(Math.cos(phi) * rho, Math.sin(phi) * rho, z);
   }
 
   const eps = 0.02;
-  for (let i = 0; i < P; i++) {
-    const t = P > 1 ? i / (P - 1) : 0;
-    const theta = i * GOLDEN_ANGLE + seedOffset * 0.25;
-    const hue = 0.985 - t * 0.028;
-    const sat = 0.88 - t * 0.1;
+  for (let wIdx = 0; wIdx < totalWhorls; wIdx++) {
+    const whorl = tier.whorls[wIdx];
+    const wFrac = totalWhorls > 1 ? wIdx / (totalWhorls - 1) : 0;
+    const whorlAngleOffset = wIdx * (Math.PI / whorl.count) * 1.15 + seedOffset * 0.2;
 
-    for (let rIdx = 0; rIdx < rows; rIdx++) {
-      const v = (rIdx + 0.5) / rows;
-      for (let cIdx = 0; cIdx < cols; cIdx++) {
-        const u = cols > 1 ? (cIdx / (cols - 1) - 0.5) * 0.72 : 0;
+    for (let p = 0; p < whorl.count; p++) {
+      const theta = (p / whorl.count) * Math.PI * 2 + whorlAngleOffset;
+      const hue = 0.985 - wFrac * 0.022;
+      const sat = 0.92 - wFrac * 0.08;
 
-        const pos = evalPetal(t, theta, u, v);
-        const pU = evalPetal(t, theta, u + eps, v).sub(pos);
-        const pV = evalPetal(t, theta, u, v + eps).sub(pos);
-        // Outward-facing surface normal of the cupped petal shell
-        const n = new THREE.Vector3().crossVectors(pU, pV).normalize();
-        if (n.x * pos.x + n.y * pos.y < 0) n.negate();
+      for (let rIdx = 0; rIdx < whorl.rows; rIdx++) {
+        const v = (rIdx + 0.5) / whorl.rows;
+        for (let cIdx = 0; cIdx < whorl.cols; cIdx++) {
+          const u = whorl.cols > 1 ? (cIdx / (whorl.cols - 1) - 0.5) * 0.84 : 0;
 
-        const entryIndex = (i * 5 + rIdx * 3 + cIdx + seedOffset) % entries.length;
-        const arcW = (0.24 + 0.44 * t) * scale / Math.max(1, cols * 0.7);
-        const rowH = (0.52 / rows) * scale;
-        const sz = fitSize(rowH * 0.82, arcW, entries[entryIndex].aspect);
+          const pos = evalWhorlPetal(whorl, wFrac, theta, u, v);
+          const pU = evalWhorlPetal(whorl, wFrac, theta, u + eps, v).sub(pos);
+          const pV = evalWhorlPetal(whorl, wFrac, theta, u, v + eps).sub(pos);
+          const n = new THREE.Vector3().crossVectors(pU, pV).normalize();
+          if (n.x * pos.x + n.y * pos.y < 0) n.negate();
 
-        // Deep wine-crimson inside the cup -> rich rose red -> luminous coral-rose rim
-        const light = 0.22 + t * 0.14 + v * 0.22;
-        tmpColor.setHSL(hue, sat, light);
+          const entryIndex = (wIdx * 11 + p * 5 + rIdx * 3 + cIdx + seedOffset) % entries.length;
+          const arcW = ((whorl.rBase + whorl.rFlare * 0.7) * whorl.span * scale) / Math.max(1, whorl.cols * 0.85);
+          const rowH = (whorl.h * scale) / whorl.rows;
+          const sz = fitSize(rowH * 0.78, arcW, entries[entryIndex].aspect);
 
-        petalInstances.push({
-          pos,
-          quat: makeQuatFromBasis(pU, n),
-          sx: sz * entries[entryIndex].aspect,
-          sy: sz,
-          color: tmpColor.clone(),
-          entryIndex,
-          phase: seedOffset + theta * 0.5 + v * 0.8,
-          bend: 1.0 + v * 0.55,
-        });
+          // Deep wine-crimson inside lower cup -> rich velvety red -> bright ruby-rose curled rim
+          const rimBoost = v > 0.72 ? (v - 0.72) * 0.55 : 0;
+          const light = 0.16 + wFrac * 0.10 + v * 0.22 + rimBoost;
+          tmpColor.setHSL(hue, sat, Math.min(0.62, light));
+
+          petalInstances.push({
+            pos,
+            quat: makeQuatFromBasis(pU, n),
+            sx: sz * entries[entryIndex].aspect,
+            sy: sz,
+            color: tmpColor.clone(),
+            entryIndex,
+            phase: seedOffset + theta * 0.5 + v * 0.8,
+            bend: 1.0 + v * 0.55,
+          });
+        }
       }
     }
   }
@@ -311,6 +309,40 @@ export function createRose({
   if (tier.useFakeGlow) {
     buildPartMesh(petalInstances, headGroup, { additiveGlow: true });
   }
+
+  // 2b. GREEN CALYX SEPALS — 5 pointed sepals cupping the base of the rose head
+  const sepalInstances = [];
+  const sepalCount = 5;
+  const wordsPerSepal = Math.floor(tier.sepalWords / sepalCount);
+  for (let s = 0; s < sepalCount; s++) {
+    const theta = (s / sepalCount) * Math.PI * 2 + 0.3;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    for (let k = 0; k < wordsPerSepal; k++) {
+      const f = (k + 0.5) / wordsPerSepal;
+      const r = (0.16 + f * 0.52) * scale;
+      const z = (0.04 - f * 0.14 - f * f * 0.12) * scale;
+      const pos = new THREE.Vector3(cosT * r, sinT * r, z);
+      const tU = new THREE.Vector3(cosT, sinT, -0.35 - f * 0.3).normalize();
+      const n = new THREE.Vector3(cosT * 0.35, sinT * 0.35, 0.9).normalize();
+
+      const entryIndex = (s * 7 + k + seedOffset) % entries.length;
+      const sz = fitSize((0.045 - f * 0.014) * scale, 0.22 * scale, entries[entryIndex].aspect);
+      tmpColor.setHSL(0.30, 0.68, 0.25 + f * 0.12);
+
+      sepalInstances.push({
+        pos,
+        quat: makeQuatFromBasis(tU, n),
+        sx: sz * entries[entryIndex].aspect,
+        sy: sz,
+        color: tmpColor.clone(),
+        entryIndex,
+        phase: seedOffset + s,
+        bend: 1.0 + f * 0.3,
+      });
+    }
+  }
+  buildPartMesh(sepalInstances, headGroup);
 
   // 3. STEM & LEAVES (Delicate, natural green curve)
   const stemInstances = [];

@@ -36,10 +36,10 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
     0.02, // Small near plane so close-up zoom never clips individual words
     140
   );
-  camera.position.set(0.55, portrait ? 1.85 : 1.6, portrait ? 4.8 : 3.8);
+  camera.position.set(0.35, portrait ? 1.0 : 0.95, portrait ? 4.9 : 3.9);
 
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, 0.25, 0);
+  controls.target.set(0, 0.35, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
   controls.enablePan = true;
@@ -86,9 +86,11 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
     pickables = [];
 
     const isPort = isPortraitViewport();
-    const headPos = new THREE.Vector3(0, 0.45, 0);
-    const basePos = new THREE.Vector3(-0.25, -3.6, -0.35);
-    const lookTarget = new THREE.Vector3(0, 0.55, 4.0);
+    const headPos = new THREE.Vector3(0.08, 0.55, 0);
+    const basePos = new THREE.Vector3(-0.45, -3.5, -0.2);
+    // Point the rose cup mostly UP (+Y) and tilted ~35 deg toward the viewer (+Z),
+    // matching a natural rose on its stem so you see the goblet body + inner spiral!
+    const lookTarget = new THREE.Vector3(0.12, 3.3, 2.1);
 
     const flower = createRose({
       headPos,

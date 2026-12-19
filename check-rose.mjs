@@ -36,9 +36,12 @@ for (const tier of Object.values(TIERS)) {
   group.updateMatrixWorld(true);
 
   // Instance wiring: pickables = bud + petals + stem + leaves (glow copies excluded)
+  const petalTotal = tier.whorls.reduce((acc, w) => acc + w.count * w.cols * w.rows, 0);
+  const sepalTotal = Math.floor(tier.sepalWords / 5) * 5;
   const expected =
     tier.budCount +
-    tier.petals * tier.wordsPerPetal +
+    petalTotal +
+    sepalTotal +
     tier.stemWords +
     Math.floor(tier.leafWords / 2) * 2;
   if (pickables.length !== expected) {
