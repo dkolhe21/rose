@@ -57,8 +57,11 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
   controls.dampingFactor = 0.06;
   controls.enablePan = true;
   controls.screenSpacePanning = true;
-  controls.minDistance = 0.35;
-  controls.maxDistance = 7.5;
+  // Bloom reaches ~1.25 from the orbit target (rim + word half-widths), so a closer
+  // stop puts the camera inside the petals instead of in front of them.
+  controls.minDistance = 1.45;
+  // Past ~6.5 the words mip below the alpha test and the flower fades to a dark dot.
+  controls.maxDistance = 6.5;
   controls.minPolarAngle = Math.PI * 0.04;
   controls.maxPolarAngle = Math.PI * 0.88;
   controls.autoRotate = false;
@@ -193,8 +196,13 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
 
   function focusView() {
     const isPort = isPortraitViewport();
-    focusTarget = new THREE.Vector3(0, 0.3, 0);
-    focusCamPos = new THREE.Vector3(0, 0.35, isPort ? 6.2 : 4.8);
+    const dist = isPort ? 4.3 : 3.45;
+    focusTarget = new THREE.Vector3(0, 0.42, 0);
+    focusCamPos = new THREE.Vector3(
+      0.25,
+      0.45 + dist * Math.sin(Math.PI * 0.14),
+      dist * Math.cos(Math.PI * 0.14)
+    );
   }
 
   function findNearestPickable(clientX, clientY) {
@@ -436,13 +444,6 @@ export function createSceneManager({ canvas, translations, onPickWord, onStats }
   });
 
   rafId = requestAnimationFrame(animate);
-
-  window.__dbg = () => ({
-    cam: camera.position.toArray().map((v) => +v.toFixed(2)),
-    tgt: controls.target.toArray().map((v) => +v.toFixed(2)),
-    ar: controls.autoRotate,
-    wg: worldGroup.rotation.toArray().slice(0, 3).map((v) => +v.toFixed(3)),
-  });
 
   return {
     setAutoRotate: (v) => {

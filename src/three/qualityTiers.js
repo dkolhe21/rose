@@ -1,13 +1,13 @@
 /**
  * Quality tiers for Laptop vs Phone, plus portrait detection.
- * Phyllotaxis rose petals (22-32 individual curved 3D sheets).
+ * Phyllotaxis rose petals (28-34 individual curved 3D sheets).
  */
 export const TIERS = {
   laptop: {
     name: 'laptop',
-    petals: 32,
-    petalCols: 4, // across v (-1..1)
-    petalRows: 5, // stacked along u (0..1)
+    petals: 34,
+    petalCols: 3, // across v (-1..1)
+    petalRows: 6, // stacked along u (0..1)
     sepalWords: 30,
     stemWords: 95,
     thornWords: 6,
@@ -22,9 +22,9 @@ export const TIERS = {
   },
   phone: {
     name: 'phone',
-    petals: 28,
+    petals: 30,
     petalCols: 3,
-    petalRows: 4,
+    petalRows: 5,
     sepalWords: 20,
     stemWords: 65,
     thornWords: 4,
@@ -39,9 +39,9 @@ export const TIERS = {
   },
   phoneLow: {
     name: 'phoneLow',
-    petals: 22,
+    petals: 28,
     petalCols: 2,
-    petalRows: 3,
+    petalRows: 4,
     sepalWords: 15,
     stemWords: 45,
     thornWords: 4,

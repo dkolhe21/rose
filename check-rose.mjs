@@ -32,7 +32,7 @@ for (const tier of Object.values(TIERS)) {
   });
   group.updateMatrixWorld(true);
 
-  const petalTotal = tier.petals * tier.petalCols * tier.petalRows;
+  const petalTotal = tier.petals * tier.petalCols * tier.petalRows * 2; // both petal faces
   const sepalTotal = Math.floor(tier.sepalWords / 5) * 5;
   const compoundLeaves = 2;
   const leaflets = 3;
@@ -48,6 +48,7 @@ for (const tier of Object.values(TIERS)) {
   let minHeadY = Infinity;
   let maxR = 0;
   let maxSX = 0;
+  let maxSY = 0;
   const m = new THREE.Matrix4();
   const p = new THREE.Vector3();
 
@@ -65,16 +66,22 @@ for (const tier of Object.values(TIERS)) {
         maxY = Math.max(maxY, p.y);
         minHeadY = Math.min(minHeadY, p.y);
         maxR = Math.max(maxR, Math.hypot(p.x, p.z));
-        maxSX = Math.max(maxSX, m.elements[0]);
+        // Column lengths of R*S are the true local scales (elements[0]/[5] mix rotation in)
+        maxSX = Math.max(maxSX, Math.hypot(m.elements[0], m.elements[1], m.elements[2]));
+        maxSY = Math.max(maxSY, Math.hypot(m.elements[4], m.elements[5], m.elements[6]));
       }
     }
   });
 
-  if (maxY - minHeadY < 0.8) fail(`${tier.name}: goblet height ${(maxY - minHeadY).toFixed(3)} too flat`);
-  if (maxR > 1.5) fail(`${tier.name}: head radius ${maxR.toFixed(3)} too wide`);
+  const gobletH = maxY - minHeadY;
+  // Goblet, not a disc: head must be taller than its radius and narrower than tall-ish
+  if (gobletH < maxR) fail(`${tier.name}: height ${gobletH.toFixed(3)} <= radius ${maxR.toFixed(3)} (flat disc)`);
+  if (maxR > 1.3) fail(`${tier.name}: head radius ${maxR.toFixed(3)} too wide (minDistance 1.45 unsafe)`);
+  // Rim words must actually be large/readable, not needle lines
+  if (maxSY < 0.09) fail(`${tier.name}: tallest word ${maxSY.toFixed(3)} too small`);
 
   console.log(
-    `PASS ${tier.name}: pickables=${pickables.length} gobletH=${(maxY - minHeadY).toFixed(3)} maxR=${maxR.toFixed(3)} maxWordW=${maxSX.toFixed(2)}`
+    `PASS ${tier.name}: pickables=${pickables.length} gobletH=${gobletH.toFixed(3)} maxR=${maxR.toFixed(3)} maxWordW=${maxSX.toFixed(2)} maxWordH=${maxSY.toFixed(3)}`
   );
 }
 
