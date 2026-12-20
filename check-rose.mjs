@@ -32,7 +32,9 @@ for (const tier of Object.values(TIERS)) {
   });
   group.updateMatrixWorld(true);
 
-  const petalTotal = tier.petals * tier.petalCols * tier.petalRows * 2; // both petal faces
+  // Bloom words are sampled on the surface; nodes on the axis are skipped, so
+  // the count is an upper bound: 2 faces * theta * x.
+  const petalTotal = tier.bloomTheta * tier.bloomX * 2; // both petal faces (max)
   const sepalTotal = Math.floor(tier.sepalWords / 5) * 5;
   const compoundLeaves = 2;
   const leaflets = 3;

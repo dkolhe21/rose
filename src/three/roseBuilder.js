@@ -74,7 +74,7 @@ export function createWordMaterial(atlasTexture, uniforms, { additiveGlow = fals
         float dim = mix(1.0, mix(0.14, 1.45, vHighlight), uFilterActive);
         vec3 col = vColor * dim;
         // Backfaces (far-side petals seen through gaps) stay muted so layering reads
-        if (!gl_FrontFacing) col *= 0.45;
+        if (!gl_FrontFacing) col *= 0.7;
 
         gl_FragColor = vec4(col, tex.a * uOpacity);
       }
@@ -136,12 +136,11 @@ export function createRose({
     return new THREE.Quaternion().copy(qAlign).multiply(qSpin);
   }
 
-  // Shrink a word to its slot, but allow up to 1.7x slot-width overflow (dense
-  // sheet beats gaps); never below 55% of base height unless the cap forces it.
+  // Size a word to fill its slot (slight overlap packs the petal surface solid).
   function fitSize(base, slot, aspect) {
     const fit = slot / aspect;
     const sz = Math.min(base, Math.max(fit, base * 0.55));
-    return Math.min(sz, (slot * 1.7) / aspect);
+    return Math.min(sz, (slot * 1.9) / aspect);
   }
 
   function buildPartMesh(instances, parentGroup, { additiveGlow = false } = {}) {
@@ -209,172 +208,126 @@ export function createRose({
   const cMid = new THREE.Color(0xd1122f);
   const cRim = new THREE.Color(0xff4d6d);
 
-  // 1. PHYLLOTAXIS ROSE PETALS (28-34 individual curved 3D sheets)
-  // u in [0, 1] (base -> rim), v in [-1, 1] (across petal).
-  // Spine is a circular arc in the (rho, y) plane: walls start near-vertical
-  // (goblet cup) and flare outward toward the rim — outer tips ~78 deg.
-  const petalInstances = [];
-  const N = tier.petals;
-  const rows = tier.petalRows;
-  const cols = tier.petalCols;
+  // 1. BLOOM — words sampled on Paul Nylander's parametric rose surface
+  // (https://nylander.wordpress.com/2006/06/21/rose-shaped-parametric-surface/):
+  // theta sweeps the petal spiral from the bud out to the open rim, x runs across
+  // each petal from its attachment to its free margin. Math only, re-implemented.
+  const THETA_MAX = 15 * Math.PI;
+  const PHI_MAX = Math.PI / 2;
 
-  function evalPetalPoint(i, t, theta, u, v) {
-    const a0 = THREE.MathUtils.degToRad(10 + 28 * t); // base tilt from vertical
-    const a1 = THREE.MathUtils.degToRad(32 + 46 * Math.pow(t, 0.8)); // rim tilt
-    const L = (0.72 + 0.13 * t) * scale;
-    const r0 = (0.03 + 0.23 * Math.pow(t, 1.25)) * scale;
-    const y0 = (0.36 - 0.36 * t) * scale;
-    const W = (0.26 + 0.32 * t) * scale; // petal half-width at its broadest
-
-    const k = (a1 - a0) / L;
-    const a = a0 + (a1 - a0) * u;
-    let rho = r0 + (Math.cos(a0) - Math.cos(a)) / k;
-    let y = y0 + (Math.sin(a) - Math.sin(a0)) / k;
-
-    // Bud petals curl inward at the tip so the centre closes into a swirl point
-    if (t < 0.3 && u > 0.65) {
-      const curl = Math.pow((u - 0.65) / 0.35, 2) * (0.3 - t) * 0.4 * scale;
-      rho -= curl;
-      y += curl * 0.35;
-    }
-
-    // Width w(u) = W * sin(pi * u^0.6), clamped so the tip stays blunt (not a needle)
-    const wu = W * Math.sin(Math.PI * Math.min(Math.pow(Math.max(u, 0.02), 0.6), 0.86));
-
-    // Scalloped wavy rim on outer petals
-    y += t > 0.35 ? Math.pow(u, 3) * Math.sin(v * 4.2 + i * 1.7) * 0.032 * t * scale : 0;
-    // Petal edges dish up/inward across v (cupped sheet)
-    y += v * v * wu * 0.3;
-
-    // Wrap laterally around the flower axis
-    const arc = THREE.MathUtils.clamp((v * wu) / Math.max(rho, 0.1 * scale), -0.85, 0.85);
-    const phi = theta + arc;
-
-    return new THREE.Vector3(Math.sin(phi) * rho, y, Math.cos(phi) * rho);
+  function rosePoint(x, theta) {
+    const phi = PHI_MAX * Math.exp(-theta / (8 * Math.PI));
+    const m = ((3.6 * theta) % (2 * Math.PI)) / Math.PI; // 0..2, one petal lobe per turn
+    const X = 1 - 0.5 * (1.25 * (1 - m) ** 2 - 0.25) ** 2;
+    const yy = 1.95653 * x * x * (1.27689 * x - 1) ** 2 * Math.sin(phi);
+    const r = X * (x * Math.sin(phi) + yy * Math.cos(phi));
+    // Height along the flower axis: the sheet stands near-vertical in the bud
+    // (phi ~ 90deg) and flattens outward, so the cup opens upward.
+    const h = X * (x * Math.cos(phi) - yy * Math.sin(phi));
+    return new THREE.Vector3(r * Math.sin(theta), h, r * Math.cos(theta));
   }
 
-  const eps = 0.02;
-  for (let i = 0; i < N; i++) {
-    const t = N > 1 ? i / (N - 1) : 0;
-    const theta = i * GOLDEN_ANGLE + seedOffset * 0.2;
+  // Normalize the surface to a ~1-unit-radius bloom centered on the head origin
+  let rawMaxR = 0;
+  let rawMinH = Infinity;
+  for (let ti = 0; ti <= 200; ti++) {
+    const theta = (ti / 200) * THETA_MAX;
+    for (let xi = 0; xi <= 8; xi++) {
+      const p = rosePoint(xi / 8, theta);
+      rawMaxR = Math.max(rawMaxR, Math.hypot(p.x, p.z));
+      rawMinH = Math.min(rawMinH, p.y);
+    }
+  }
+  const bloomScale = (1.0 * scale) / Math.max(rawMaxR, 1e-3);
+  const bloomLift = -rawMinH * bloomScale;
 
-    for (let rIdx = 0; rIdx < rows; rIdx++) {
-      const u = 0.15 + ((rIdx + 0.5) / rows) * 0.73;
+  function bloomPoint(x, theta) {
+    const p = rosePoint(x, theta);
+    p.multiplyScalar(bloomScale);
+    p.y += bloomLift;
+    return p;
+  }
 
-      for (let cIdx = 0; cIdx < cols; cIdx++) {
-        // Margin at v = +/-1 leaves small gaps between petals (visible layering)
-        const v = cols > 1 ? (cIdx / (cols - 1) - 0.5) * 1.7 : 0;
+  const petalInstances = [];
+  const thetaSteps = tier.bloomTheta;
+  const xSteps = tier.bloomX;
+  const eps2 = 1e-3;
 
-        const pos = evalPetalPoint(i, t, theta, u, v);
-        const pV = evalPetalPoint(i, t, theta, u, v + eps).sub(pos);
-        const pU = evalPetalPoint(i, t, theta, u + eps, v).sub(pos);
+  for (let ti = 0; ti < thetaSteps; ti++) {
+    const theta = ((ti + 0.5) / thetaSteps) * THETA_MAX;
+    const tr = theta / THETA_MAX; // 0 = bud centre, 1 = open rim
 
-        // Surface normal pointing outward from the goblet cup
-        const n = new THREE.Vector3().crossVectors(pV, pU).normalize();
-        if (n.x * pos.x + n.z * pos.z < 0) n.negate();
-        // Tiny per-word lift so overlapping words don't z-fight
-        const surfPos = pos.clone();
-        pos.addScaledVector(n, 0.003 + ((i * 7 + rIdx * 3 + cIdx) % 5) * 0.0015);
+    for (let xi = 0; xi < xSteps; xi++) {
+      const x = (xi + 0.5) / xSteps;
 
-        const entryIndex = (i * 5 + rIdx * 3 + cIdx + seedOffset) % entries.length;
+      // Skip nodes where the petal margin folds past the axis (negative radius)
+      const p = bloomPoint(x, theta);
+      if (Math.hypot(p.x, p.z) < 1e-3) continue;
 
-        // Word size shrinks toward bud centre & petal base, larger at the rims
-        const baseH = (0.09 + 0.05 * t) * (0.7 + 0.5 * u) * scale;
-        const wu = (0.26 + 0.32 * t) * scale * Math.sin(Math.PI * Math.min(Math.pow(u, 0.6), 0.86));
-        const slotW = (2 * wu * 1.05) / Math.max(1, cols);
-        const sz = fitSize(baseH, Math.max(0.07 * scale, slotW), entries[entryIndex].aspect);
+      const pX = bloomPoint(Math.min(1, x + eps2), theta).sub(p);
+      const pT = bloomPoint(x, theta + eps2).sub(p);
 
-        // Gradient: #5a0012 (base) -> #d1122f (mid) -> #ff4d6d (rim)
-        if (u < 0.55) {
-          tmpColor.copy(cBase).lerp(cMid, u / 0.55);
-        } else {
-          tmpColor.copy(cMid).lerp(cRim, (u - 0.55) / 0.45);
-        }
-        // Fake AO: darken inner bud & petal bases underneath
-        const ao = (0.68 + 0.32 * t) * (0.72 + 0.28 * u);
-        tmpColor.multiplyScalar(ao);
+      // Surface normal, flipped to face outward/upward (away from the axis)
+      const n = new THREE.Vector3().crossVectors(pX, pT).normalize();
+      const radial = new THREE.Vector3(p.x, 0.55 * scale, p.z);
+      if (n.dot(radial) < 0) n.negate();
 
-        petalInstances.push({
-          pos,
-          quat: makeQuatFromBasis(pV, n),
-          sx: sz * entries[entryIndex].aspect,
-          sy: sz,
-          color: tmpColor.clone(),
-          entryIndex,
-          phase: seedOffset + theta * 0.4 + u * 0.6,
-          bend: 0.35 + t * 0.65, // Outer petals breathe (+/-3 deg) more than the tight bud
-        });
+      // Local cell size decides the word size so the surface packs densely:
+      // neighbor spacing = derivative length * parameter step
+      const dT = (pT.length() / eps2) * (THETA_MAX / thetaSteps);
+      // Spacing along the spiral governs word size; rows may overlap slightly
+      // across the petal width, which packs the surface solid.
+      const slotW = dT * 1.25;
+      const entryIndex = (ti * xSteps + xi + seedOffset) % entries.length;
+      const aspect = entries[entryIndex].aspect;
+      const baseH = 0.09 * scale;
+      const sz = Math.max(0.02 * scale, Math.min(baseH, slotW / aspect));
 
-        // Same words on the petal's inner face (what front/top cameras actually see),
-        // basis flipped so the text reads correctly instead of mirrored.
-        const innerIndex = (entryIndex + 37) % entries.length;
-        const innerSz = fitSize(baseH, Math.max(0.07 * scale, slotW), entries[innerIndex].aspect);
-        petalInstances.push({
-          pos: surfPos.clone().addScaledVector(n, -0.004),
-          quat: makeQuatFromBasis(pV.clone().negate(), n.clone().negate()),
-          sx: innerSz * entries[innerIndex].aspect,
-          sy: innerSz,
-          color: tmpColor.clone(),
-          entryIndex: innerIndex,
-          phase: seedOffset + theta * 0.4 + u * 0.6,
-          bend: 0.35 + t * 0.65,
-        });
+      // Depth grading: dark velvety heart -> rich red body -> bright rim
+      // tr grades bud -> rim; x grades attachment -> petal margin.
+      if (tr < 0.45 && x < 0.5) {
+        tmpColor.copy(cBase).lerp(cMid, Math.max(tr / 0.45, x / 0.5) * 0.7);
+      } else if (tr < 0.8) {
+        tmpColor.copy(cMid).lerp(cRim, (tr - 0.45) / 0.35);
+      } else {
+        tmpColor.copy(cRim);
       }
+      const depth = (0.45 + 0.55 * Math.pow(tr, 0.8)) * (0.55 + 0.45 * Math.pow(x, 0.6));
+      const light = 0.68 + 0.32 * Math.max(0, n.x * 0.2 + n.y * 0.75 + n.z * 0.45);
+      tmpColor.multiplyScalar(depth * light);
+      if (tr > 0.85) tmpColor.lerp(cRim, (tr - 0.85) / 0.15 * 0.3);
+
+      const pos = p.clone().addScaledVector(n, 0.002 + ((ti * 3 + xi) % 5) * 0.001);
+
+      // Words run along the spiral (petal length); stack across the petal width
+      petalInstances.push({
+        pos,
+        quat: makeQuatFromBasis(pT, n),
+        sx: sz * aspect,
+        sy: sz,
+        color: tmpColor.clone(),
+        entryIndex,
+        phase: seedOffset + theta * 0.4 + x * 0.6,
+        bend: 0.35 + tr * 0.65,
+      });
+
+      // Inner face so the cup reads from front and top views too
+      const innerIndex = (entryIndex + 37) % entries.length;
+      const innerAspect = entries[innerIndex].aspect;
+      const innerSz = Math.max(0.02 * scale, Math.min(baseH, slotW / innerAspect));
+      petalInstances.push({
+        pos: p.clone().addScaledVector(n, -0.003),
+        quat: makeQuatFromBasis(pT.clone().negate(), n.clone().negate()),
+        sx: innerSz * innerAspect,
+        sy: innerSz,
+        color: tmpColor.clone(),
+        entryIndex: innerIndex,
+        phase: seedOffset + theta * 0.4 + x * 0.6,
+        bend: 0.35 + tr * 0.65,
+      });
     }
   }
   buildPartMesh(petalInstances, headGroup);
-
-  // Solid petal sheets under the words: occlude deeper layers so only the top
-  // petal's words show, and petal edges/gaps read as dark layering.
-  {
-    const NU = 10; // along u (base -> rim)
-    const NV = 10; // across v
-    const posArr = [];
-    const colArr = [];
-    const idxArr = [];
-    const sheetColor = new THREE.Color();
-    for (let i = 0; i < N; i++) {
-      const t = N > 1 ? i / (N - 1) : 0;
-      const theta = i * GOLDEN_ANGLE + seedOffset * 0.2;
-      const vBase = posArr.length / 3;
-      for (let ui = 0; ui < NU; ui++) {
-        const u = 0.12 + (ui / (NU - 1)) * 0.83;
-        for (let vi = 0; vi < NV; vi++) {
-          const v = ((vi / (NV - 1)) * 2 - 1) * 0.85;
-          const p = evalPetalPoint(i, t, theta, u, v);
-          posArr.push(p.x, p.y, p.z);
-          if (u < 0.55) sheetColor.copy(cBase).lerp(cMid, u / 0.55);
-          else sheetColor.copy(cMid).lerp(cRim, (u - 0.55) / 0.45);
-          sheetColor.multiplyScalar((0.2 + 0.2 * t) * (0.35 + 0.65 * u));
-          colArr.push(sheetColor.r, sheetColor.g, sheetColor.b);
-        }
-      }
-      for (let ui = 0; ui < NU - 1; ui++) {
-        for (let vi = 0; vi < NV - 1; vi++) {
-          const a = vBase + ui * NV + vi;
-          const b = a + NV;
-          idxArr.push(a, b, a + 1, b, b + 1, a + 1);
-        }
-      }
-    }
-    const sheetGeo = new THREE.BufferGeometry();
-    sheetGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
-    sheetGeo.setAttribute('color', new THREE.Float32BufferAttribute(colArr, 3));
-    sheetGeo.setIndex(idxArr);
-    // Translucent: words on covered petals read through it dimmed instead of vanishing
-    const sheetMesh = new THREE.Mesh(
-      sheetGeo,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.88,
-        depthWrite: true,
-      })
-    );
-    sheetMesh.frustumCulled = false;
-    headGroup.add(sheetMesh);
-  }
   if (tier.useFakeGlow) {
     buildPartMesh(petalInstances, headGroup, { additiveGlow: true });
   }

@@ -1,14 +1,14 @@
 /**
  * Quality tiers for Laptop vs Phone, plus portrait detection.
- * Phyllotaxis rose petals (28-34 individual curved 3D sheets).
+ * Bloom words sampled on the Nylander rose surface: theta along the petal
+ * spiral, x across each petal. Counts scale with device power.
  */
 export const TIERS = {
   laptop: {
     name: 'laptop',
-    petals: 34,
-    petalCols: 3, // across v (-1..1)
-    petalRows: 6, // stacked along u (0..1)
-    sepalWords: 30,
+    bloomTheta: 110, // words along the petal spiral (bud -> rim)
+    bloomX: 8, // words across each petal (attachment -> margin)
+    sepalWords: 40,
     stemWords: 95,
     thornWords: 6,
     leafWords: 96, // 2 compound leaves * 3 leaflets * (midrib + blade)
@@ -22,10 +22,9 @@ export const TIERS = {
   },
   phone: {
     name: 'phone',
-    petals: 30,
-    petalCols: 3,
-    petalRows: 5,
-    sepalWords: 20,
+    bloomTheta: 90,
+    bloomX: 7,
+    sepalWords: 25,
     stemWords: 65,
     thornWords: 4,
     leafWords: 66,
@@ -39,9 +38,8 @@ export const TIERS = {
   },
   phoneLow: {
     name: 'phoneLow',
-    petals: 28,
-    petalCols: 2,
-    petalRows: 4,
+    bloomTheta: 70,
+    bloomX: 5,
     sepalWords: 15,
     stemWords: 45,
     thornWords: 4,
